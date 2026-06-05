@@ -1,0 +1,32 @@
+{
+  "task.main callback": {
+    "prefix": "task.main",
+    "body": ["task.main(function() {", "\t$0", "});"],
+    "description": "task.main with function body"
+  },
+  "task.spawn callback": {
+    "prefix": "task.spawn",
+    "body": ["task.spawn(function() {", "\t$0", "});"],
+    "description": "task.spawn with function body"
+  },
+  "task.thread callback": {
+    "prefix": "task.thread",
+    "body": ["task.thread(function() {", "\t$0", "});"],
+    "description": "task.thread with function body"
+  },
+  "task.delay callback": {
+    "prefix": "task.delay",
+    "body": ["task.delay(${1:seconds}, function() {", "\t$0", "});"],
+    "description": "task.delay with function body"
+  },
+  "task.repeat callback": {
+    "prefix": "task.repeat",
+    "body": ["task.repeat(${1:delay}, ${2:period}, function() {", "\t$0", "});"],
+    "description": "task.repeat with function body"
+  },
+  "registerEvent callback": {
+    "prefix": "registerEvent",
+    "body": ["registerEvent(\"${1:EventClassName}\", function(event) {", "\t$0", "});"],
+    "description": "registerEvent with handler"
+  }
+}
