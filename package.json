@@ -3,7 +3,7 @@
   "displayName": "OpenJS IntelliSense",
   "description": "Autocomplete and type support for OpenJS Minecraft scripting",
   "version": "2.0.2",
-  "publisher": "coolcostupit",
+  "publisher": "SpiderModders",
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Other", "Programming Languages"],
   "activationEvents": ["onLanguage:javascript", "workspaceContains:**/*.js"],
