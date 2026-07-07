@@ -117,74 +117,6 @@ declare namespace $ {
     connect(fn: (value: any) => void): void;
     destroy(): void;
   }
-
-  // Fallbacks used when generated types are not available
-  namespace java {
-    namespace io {
-      interface File {
-        getName(): string;
-        getPath(): string;
-      }
-    }
-    namespace util {
-      interface List<T> {
-        get(index: number): T;
-        size(): number;
-      }
-    }
-  }
-  namespace org {
-    namespace bukkit {
-      interface command {
-        sendMessage(message: string): void;
-      }
-      namespace command {
-        interface CommandSender {
-          sendMessage(message: string): void;
-        }
-      }
-      namespace entity {
-        interface Player {
-          sendMessage(message: string): void;
-          getUniqueId(): { toString(): string };
-          getWorld(): { getPlayers(): any[] };
-          getLocation(): org.bukkit.Location;
-        }
-        interface Entity {
-          getEntityId(): number;
-          getUniqueId(): { toString(): string };
-          addPassenger(entity: Entity): void;
-          removePassenger(entity: Entity): void;
-        }
-      }
-      namespace inventory {
-        interface ItemStack {
-          getItemMeta(): any;
-          setItemMeta(meta: any): void;
-        }
-        interface Inventory {}
-      }
-      namespace event {
-        namespace inventory {
-          interface InventoryClickEvent {
-            isCancelled(): boolean;
-            setCancelled(cancelled: boolean): void;
-            getSlot(): number;
-            getCurrentItem(): org.bukkit.inventory.ItemStack | null;
-          }
-          interface InventoryCloseEvent {
-            getPlayer(): org.bukkit.entity.Player;
-          }
-        }
-      }
-      interface Location {
-        getX(): number;
-        getY(): number;
-        getZ(): number;
-        getWorld(): any;
-      }
-    }
-  }
 }
 
 declare function importClass(className: string): any;
@@ -196,7 +128,7 @@ declare function getMethods(javaClass: any): void;
 declare function setShared(key: string, value: any): void;
 declare function getShared(key: string): any;
 
-declare function toJavaList<T = any>(array: T[]): $.java.util.List<T>;
+declare function toJavaList<T = any>(array: T[]): java.util.List<T>;
 declare function toArray(javaArray: any): any[];
 
 declare function registerEvent(eventClassName: string, handler: (event: any) => void): any;
@@ -205,8 +137,8 @@ declare function unregisterEvent(listener: any): void;
 declare function addCommand(
     commandName: string,
     handler: {
-        onCommand(sender: $.org.bukkit.command.CommandSender, args: string[]): void;
-        onTabComplete?(sender: $.org.bukkit.command.CommandSender, args: string[]): string[];
+        onCommand(sender: org.bukkit.command.CommandSender, args: string[]): void;
+        onTabComplete?(sender: org.bukkit.command.CommandSender, args: string[]): string[];
     },
     permission?: string | null
 ): void;
@@ -225,8 +157,8 @@ declare const log: {
 declare const script: {
     readonly Name: string;
     readonly RelativePath: string;
-    readonly File: $.java.io.File;
-    readonly MainFolder: $.java.io.File;
+    readonly File: java.io.File;
+    readonly MainFolder: java.io.File;
 };
 
 declare const Services: {
@@ -248,7 +180,7 @@ declare const DiskApi: {
 declare const task: {
     spawn(fn: () => void): any;
     main(fn: () => void): any;
-    entitySchedule(entity: $.org.bukkit.entity.Entity, fn: () => void): any;
+    entitySchedule(entity: org.bukkit.entity.Entity, fn: () => void): any;
     thread(fn: () => void): any;
     delay(seconds: number, fn: () => void): any;
     repeat(delaySeconds: number, periodTicks: number, fn: () => void): any;
