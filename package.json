@@ -2,7 +2,7 @@
   "name": "openjs-intellisense",
   "displayName": "OpenJS IntelliSense",
   "description": "Autocomplete and type support for OpenJS Minecraft scripting",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "publisher": "SpiderModders",
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Other", "Programming Languages"],
@@ -18,6 +18,10 @@
       }
     ],
     "commands": [
+      {
+        "command": "openjs.autoApplyTypes",
+        "title": "OpenJS: Automatically apply and import the generated types."
+      },
       {
         "command": "openjs.applyTypes",
         "title": "OpenJS: Apply Type Definitions to Workspace"

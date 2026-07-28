@@ -148,6 +148,8 @@ declare function requireScript(relativePath: string): any;
 declare function LoadScript(scriptPath: string): void;
 declare function UnloadScript(scriptPath: string): void;
 
+declare const plugin: org.bukkit.plugin.Plugin;
+
 declare const log: {
     info(message: string): void;
     warn(message: string): void;

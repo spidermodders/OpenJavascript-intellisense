@@ -7,12 +7,26 @@ const path = require("path");
 const fs = require("fs");
 
 const TYPES_DIR = ".openjs-types";
+const MAX_WALK_UP = 10;
+
+async function isFileManagerVar(document, position, varName) {
+    const lineText = document.lineAt(position.line).text;
+    const varIndex = lineText.lastIndexOf(varName, position.character);
+    if (varIndex === -1) return false;
+
+    const varPos = new vscode.Position(position.line, varIndex);
+    const hovers = await vscode.commands.executeCommand("vscode.executeHoverProvider", document.uri, varPos);
+    if (!hovers || hovers.length === 0) return false;
+
+    const hoverText = hovers.map(h => h.contents.map(c => c.value || c).join("\n")).join("\n");
+    return hoverText.includes("FileManagerService");
+}
 
 function activate(context) {
-    // Command: Apply Types
+    // Command: Apply Types (manual, workspace-folder based)
     context.subscriptions.push(
         vscode.commands.registerCommand("openjs.applyTypes", async () => {
-            const ok = await applyTypes(context);
+            const ok = await applyTypesToWorkspaceRoot(context);
             if (ok) {
                 const btn = await vscode.window.showInformationMessage(
                     "[OpenJS] Types applied successfully.",
@@ -22,7 +36,9 @@ function activate(context) {
                     vscode.commands.executeCommand("typescript.restartTsServer");
                 }
             } else {
-                vscode.window.showWarningMessage("[OpenJS] No workspace folder open.");
+                vscode.window.showWarningMessage(
+                    "[OpenJS] No workspace open, or the open workspace isn't an \"openjs/scripts\" folder."
+                );
             }
         })
     );
@@ -43,7 +59,7 @@ function activate(context) {
             const cfg = vscode.workspace.getConfiguration("openjs");
             await cfg.update("generatedTypesPath", folderPath, vscode.ConfigurationTarget.Workspace);
 
-            const ok = await applyTypes(context);
+            const ok = await applyTypesToWorkspaceRoot(context);
             if (ok) {
                 const btn = await vscode.window.showInformationMessage(
                     "[OpenJS] Generated types imported! Restart TS Server to activate.",
@@ -56,33 +72,66 @@ function activate(context) {
         })
     );
 
+    // Command: Automatically apply generated types (walks up from active file
+    // looking for a "scripts" folder whose parent is "openjs", then applies types there)
+    context.subscriptions.push(
+        vscode.commands.registerCommand("openjs.autoApplyTypes", async () => {
+            const editor = vscode.window.activeTextEditor;
+            if (!editor || editor.document.languageId !== "javascript") {
+                vscode.window.showWarningMessage("[OpenJS] Open a .js script file first, then run this command.");
+                return;
+            }
+
+            const root = findScriptsRoot(editor.document.uri.fsPath);
+            if (!root) {
+                vscode.window.showWarningMessage(
+                    "[OpenJS] Couldn't locate an \"openjs/scripts\" folder above the current file (searched up to "
+                    + MAX_WALK_UP + " parent directories)."
+                );
+                return;
+            }
+
+            const ok = await applyTypes(context, root);
+            if (ok) {
+                const btn = await vscode.window.showInformationMessage(
+                    "[OpenJS] Types automatically applied at " + root,
+                    "Restart TS Server"
+                );
+                if (btn === "Restart TS Server") {
+                    vscode.commands.executeCommand("typescript.restartTsServer");
+                }
+            } else {
+                vscode.window.showWarningMessage("[OpenJS] Failed to apply types at " + root);
+            }
+        })
+    );
+
     // FileManager path autocomplete
     context.subscriptions.push(
         vscode.languages.registerCompletionItemProvider(
             { language: "javascript" },
             {
-                provideCompletionItems(document, position) {
-                    const lineText = document.getText(
+                async provideCompletionItems(document, position) {
+                        const lineText = document.getText(
                         new vscode.Range(position.with(undefined, 0), position)
                     );
                 
-                    // Match FileManager method calls with an open string argument
-                    const match = lineText.match(/\bFileManager\.\w+\(\s*(["'])([^"']*)$/);
+                    const match = lineText.match(/\b(\w+)\.\w+\(\s*(["'])([^"']*)$/);
                     if (!match) return undefined;
                 
-                    const quoteChar = match[1];
-                    const typedPath = match[2];
+                    const ok = await isFileManagerVar(document, position, match[1]);
+                    if (!ok) return undefined;
                 
-                    // Get the script's directory
+                    const typedPath = match[3];
                     const scriptDir = path.dirname(document.uri.fsPath);
-                
-                    // Resolve relative to what's been typed so far
-                    const searchDir = typedPath.includes("/")
+                    const searchDir = typedPath.endsWith("/")
+                        ? path.join(scriptDir, typedPath)
+                        : typedPath.includes("/")
                         ? path.join(scriptDir, path.dirname(typedPath))
                         : scriptDir;
-                
+
                     if (!fs.existsSync(searchDir)) return undefined;
-                
+
                     const entries = fs.readdirSync(searchDir, { withFileTypes: true });
                     return entries
                         .filter(e => e.name !== path.basename(document.uri.fsPath)) // exclude self
@@ -110,32 +159,102 @@ function activate(context) {
         )
     );
 
-    // Auto apply on activation
+    context.subscriptions.push(
+        vscode.window.onDidChangeTextEditorSelection((e) => {
+            const editor = e.textEditor;
+            if (editor.document.languageId !== "javascript") return;
+            const pos = editor.selection.active;
+            const lineText = editor.document.getText(new vscode.Range(pos.with(undefined, 0), pos));
+            if (/\bimportClass\(\s*(["'])[^"']*$/.test(lineText) || /\.\w+\(\s*(["'])[^"']*$/.test(lineText)) {
+                vscode.commands.executeCommand("editor.action.triggerSuggest");
+            }
+        })
+    );
+
+    // Auto apply on activation (workspace-folder based, unchanged legacy behavior)
     if (vscode.workspace.getConfiguration("openjs").get("autoApply", true)) {
-        applyTypes(context);
+        applyTypesToWorkspaceRoot(context);
     }
 }
 exports.activate = activate;
 
-async function applyTypes(context) {
+/**
+ * Walks up from `startPath` looking for a directory named "scripts" whose
+ * parent directory (lowercased) is "openjs". Gives up after MAX_WALK_UP hops
+ * or upon reaching the filesystem root.
+ */
+function findScriptsRoot(startPath) {
+    let current = path.dirname(startPath);
+
+    for (let i = 0; i < MAX_WALK_UP; i++) {
+        const folderName = path.basename(current);
+        const parentDir = path.dirname(current);
+        const parentName = path.basename(parentDir).toLowerCase();
+
+        if (folderName === "scripts" && parentName === "openjs") {
+            return current;
+        }
+
+        if (parentDir === current) {
+            // reached filesystem root, can't go further
+            return null;
+        }
+
+        current = parentDir;
+    }
+
+    return null; // exhausted max hops without finding it
+}
+
+/**
+ * Checks whether the given directory itself qualifies as an OpenJS scripts
+ * folder: its own name is "scripts" and its parent directory's name
+ * (lowercased) is "openjs".
+ */
+function isOpenJsScriptsFolder(dirPath) {
+    const folderName = path.basename(dirPath);
+    const parentName = path.basename(path.dirname(dirPath)).toLowerCase();
+    return folderName === "scripts" && parentName === "openjs";
+}
+
+/**
+ * Legacy path: applies types using the first workspace folder as root, but
+ * only if that workspace folder is actually an "openjs/scripts" folder.
+ * Prevents types being applied to unrelated workspaces.
+ */
+async function applyTypesToWorkspaceRoot(context) {
     const folders = vscode.workspace.workspaceFolders;
     if (!folders || folders.length === 0) return false;
 
     const root = folders[0].uri.fsPath;
-    const typesDir = path.join(root, TYPES_DIR);
+    if (!isOpenJsScriptsFolder(root)) return false;
 
+    return applyTypes(context, root);
+}
+
+/**
+ * Applies bundled + generated types at the given root directory.
+ */
+async function applyTypes(context, root) {
+    if (!root) return false;
+
+    const typesDir = path.join(root, TYPES_DIR);
     fs.mkdirSync(typesDir, { recursive: true });
 
-    // Copy bundled types from extension
+    // Copy bundled types from extension into the workspace
     const bundledSrc = path.join(context.extensionPath, "types");
     if (fs.existsSync(bundledSrc)) {
         copyDir(bundledSrc, path.join(typesDir, "bundled"));
     }
 
-    // Copy generated types if configured
+    // Generated types: only copy if configured explicitly (e.g. via importGenerated)
+    // AND the source isn't the same as / nested inside our own types dir.
+    // In the common case (server now writes directly to <scripts>/.openjs-types/generated),
+    // there's nothing to copy — the files are already in place.
     const generatedSrc = vscode.workspace.getConfiguration("openjs").get("generatedTypesPath", "");
-    if (generatedSrc && fs.existsSync(generatedSrc)) {
-        copyDir(generatedSrc, path.join(typesDir, "generated"));
+    const generatedDest = path.join(typesDir, "generated");
+    if (generatedSrc && fs.existsSync(generatedSrc) && path.resolve(generatedSrc) !== path.resolve(generatedDest)) {
+        copyDir(generatedSrc, generatedDest);
     }
 
     writeJsConfig(root, typesDir);
@@ -177,7 +296,19 @@ function writeJsConfig(root, typesDir) {
     fs.writeFileSync(jsconfigPath, JSON.stringify(cfg, null, 2));
 }
 
+/**
+ * Recursively copies src into dest. Guards against src === dest or dest being
+ * nested inside src, which would otherwise cause infinite/duplicated copying
+ * when the generated-types source and destination paths overlap.
+ */
 function copyDir(src, dest) {
+    const resolvedSrc = path.resolve(src);
+    const resolvedDest = path.resolve(dest);
+
+    if (resolvedSrc === resolvedDest || resolvedDest.startsWith(resolvedSrc + path.sep)) {
+        return;
+    }
+
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
         const s = path.join(src, entry.name);
